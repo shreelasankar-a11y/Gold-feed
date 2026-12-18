@@ -25,9 +25,12 @@ canvas{width:100%;height:300px;display:block}
 <div class="tfs" id="tfs">
 <button data-tf="5min">5M</button><button data-tf="15min">15M</button><button data-tf="1h" class="on">1H</button><button data-tf="4h">4H</button><button data-tf="1day">1D</button>
 </div>
+<div class="tfs" id="tools">
+<button data-tool="line">Line</button><button data-tool="zone">Zone</button><button data-tool="long">Long</button><button data-tool="short">Short</button><button id="undo">Undo</button><button id="clr">Clear</button>
+</div>
 <canvas id="cv"></canvas>
 <p class="sub" id="cinfo" style="margin-top:8px">Loading chart…</p>
-<p class="sub" id="ohlc">Tap a candle to see its open, high, low and close.</p>
+<p class="sub" id="ohlc">Tap a candle to see its open, high, low and close. Pick a tool above to draw.</p>
 </div>
 <script>
 const $=id=>document.getElementById(id);
@@ -51,17 +54,22 @@ async function load(){
     out.innerHTML=`<p class="na">DATA UNAVAILABLE</p><p class="sub">${e.message}</p>`;
   }
 }
-let cs=[],tf="1h";
+let cs=[],tf="1h",D=[],tool=null,pend=null,geo={hi:1,sp:1,h:300};
+try{D=JSON.parse(localStorage.getItem("gold-draw")||"[]")}catch(e){}
+const saveD=()=>{try{localStorage.setItem("gold-draw",JSON.stringify(D))}catch(e){}};
+const msg=t=>{$("ohlc").textContent=t};
 const LBL={"5min":"5M","15min":"15M","1h":"1H","4h":"4H","1day":"1D"};
 const pt=s=>new Date(s.length>10?s.replace(" ","T")+"Z":s+"T00:00:00Z");
 function draw(){
   const cv=$("cv"),dpr=window.devicePixelRatio||1,w=cv.clientWidth,h=300;
   cv.width=w*dpr;cv.height=h*dpr;const x=cv.getContext("2d");x.scale(dpr,dpr);
   if(!cs.length)return;
-  const pad=52,hi=Math.max(...cs.map(c=>c.h)),lo=Math.min(...cs.map(c=>c.l)),sp=(hi-lo)||1;
-  const Y=p=>8+(hi-p)/sp*(h-24),bw=(w-pad)/cs.length;
+  const pad=52,W=w-pad,ps=[];D.forEach(d=>d.p.forEach(v=>ps.push(v)));if(pend!=null)ps.push(pend);
+  const all=[...cs.map(c=>c.h),...cs.map(c=>c.l),...ps],hi=Math.max(...all),lo=Math.min(...all),sp=(hi-lo)||1;
+  geo={hi,sp,h};
+  const Y=p=>8+(hi-p)/sp*(h-24),bw=W/cs.length;
   x.font="11px system-ui";
-  for(let i=0;i<=4;i++){const p=lo+sp*i/4,y=Y(p);x.strokeStyle="#262b31";x.beginPath();x.moveTo(0,y);x.lineTo(w-pad,y);x.stroke();x.fillStyle="#8b939d";x.fillText(p.toFixed(1),w-pad+4,y+4);}
+  for(let i=0;i<=4;i++){const p=lo+sp*i/4,y=Y(p);x.strokeStyle="#262b31";x.beginPath();x.moveTo(0,y);x.lineTo(W,y);x.stroke();x.fillStyle="#8b939d";x.fillText(p.toFixed(1),W+4,y+4);}
   cs.forEach((c,i)=>{
     const cx=i*bw+bw/2,col=c.c>=c.o?"#2ebd85":"#e5534b";
     x.strokeStyle=col;x.fillStyle=col;
@@ -69,6 +77,17 @@ function draw(){
     const t=Y(Math.max(c.o,c.c)),b=Y(Math.min(c.o,c.c));
     x.fillRect(cx-bw*0.35,t,bw*0.7,Math.max(1,b-t));
   });
+  D.forEach(d=>{
+    if(d.k==="line"){x.strokeStyle="#5b97ea";x.setLineDash([6,4]);x.beginPath();x.moveTo(0,Y(d.p[0]));x.lineTo(W,Y(d.p[0]));x.stroke();x.setLineDash([]);x.fillStyle="#5b97ea";x.fillText(d.p[0].toFixed(2),W+4,Y(d.p[0])+4);}
+    if(d.k==="zone"){const a=Math.max(...d.p),b=Math.min(...d.p);x.fillStyle="rgba(91,151,234,.2)";x.fillRect(0,Y(a),W,Y(b)-Y(a));}
+    if(d.k==="long"||d.k==="short"){
+      const e=d.p[0],s=d.p[1],r=Math.abs(e-s),t=d.k==="long"?e+3*r:e-3*r,x0=W*0.5;
+      x.fillStyle="rgba(229,83,75,.25)";x.fillRect(x0,Math.min(Y(e),Y(s)),W-x0,Math.abs(Y(s)-Y(e)));
+      x.fillStyle="rgba(46,189,133,.25)";x.fillRect(x0,Math.min(Y(e),Y(t)),W-x0,Math.abs(Y(t)-Y(e)));
+      x.fillStyle="#dde1e6";x.fillText(d.k.toUpperCase()+" 1:3 · risk "+r.toFixed(2),x0+4,Y(e)-4);
+    }
+  });
+  if(pend!=null){x.strokeStyle="#e2a336";x.setLineDash([3,3]);x.beginPath();x.moveTo(0,Y(pend));x.lineTo(W,Y(pend));x.stroke();x.setLineDash([]);}
 }
 async function loadC(){
   $("cinfo").textContent="Loading chart…";
@@ -81,10 +100,27 @@ async function loadC(){
     cs=[];draw();$("cinfo").innerHTML='<span class="na">DATA UNAVAILABLE</span> '+e.message;
   }
 }
+function place(p){
+  if(tool==="line"){D.push({k:"line",p:[p]});saveD();msg("Line added at "+p.toFixed(2)+".");draw();return;}
+  if(pend==null){pend=p;msg(tool==="zone"?"Tap the other edge of the zone.":"Entry set at "+p.toFixed(2)+". Now tap your stop-loss price.");draw();return;}
+  if((tool==="long"&&p>=pend)||(tool==="short"&&p<=pend)){msg("For a "+tool+", the stop must be "+(tool==="long"?"below":"above")+" the entry. Tap the stop again.");return;}
+  D.push({k:tool,p:[pend,p]});
+  if(tool==="zone")msg("Zone added: "+Math.min(pend,p).toFixed(2)+" to "+Math.max(pend,p).toFixed(2)+".");
+  else{const r=Math.abs(pend-p),t=tool==="long"?pend+3*r:pend-3*r;msg(tool.toUpperCase()+": entry "+pend.toFixed(2)+", stop "+p.toFixed(2)+", risk "+r.toFixed(2)+", 1:3 target "+t.toFixed(2)+".");}
+  pend=null;saveD();draw();
+}
 $("tfs").onclick=e=>{const b=e.target.closest("button");if(!b)return;tf=b.dataset.tf;document.querySelectorAll("#tfs button").forEach(x=>x.classList.toggle("on",x===b));loadC();};
+$("tools").onclick=e=>{const b=e.target.closest("button");if(!b)return;
+  if(b.id==="undo"){D.pop();pend=null;saveD();draw();msg("Last drawing removed.");return;}
+  if(b.id==="clr"){D=[];pend=null;saveD();draw();msg("All drawings cleared.");return;}
+  tool=tool===b.dataset.tool?null:b.dataset.tool;pend=null;
+  document.querySelectorAll("#tools button[data-tool]").forEach(x=>x.classList.toggle("on",x.dataset.tool===tool));
+  msg(tool?"Tool: "+tool+". Tap the chart to place it.":"Drawing off. Tap a candle to see its prices.");draw();};
 $("cv").onclick=e=>{
-  const r=$("cv").getBoundingClientRect(),i=Math.floor((e.clientX-r.left)/((r.width-52)/cs.length)),c=cs[i];
-  if(c)$("ohlc").textContent=ist(pt(c.t))+" · O "+c.o.toFixed(2)+" H "+c.h.toFixed(2)+" L "+c.l.toFixed(2)+" C "+c.c.toFixed(2);
+  const r=$("cv").getBoundingClientRect();
+  if(tool){place(geo.hi-(e.clientY-r.top-8)/(geo.h-24)*geo.sp);return;}
+  const i=Math.floor((e.clientX-r.left)/((r.width-52)/cs.length)),c=cs[i];
+  if(c)msg(ist(pt(c.t))+" · O "+c.o.toFixed(2)+" H "+c.h.toFixed(2)+" L "+c.l.toFixed(2)+" C "+c.c.toFixed(2));
 };
 addEventListener("resize",draw);
 $("rf").onclick=()=>{load();loadC();};
