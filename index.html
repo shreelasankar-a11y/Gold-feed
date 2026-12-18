@@ -13,7 +13,7 @@ h1{font-size:16px;margin:0 0 2px}.sub{color:#8b939d;margin:0 0 12px;font-size:13
 button{background:#1b1f24;color:#dde1e6;border:1px solid #262b31;border-radius:4px;padding:8px 12px;font:inherit}
 button.on{border-color:#5b97ea;color:#5b97ea}
 .tfs{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
-canvas{width:100%;height:300px;display:block}
+canvas{width:100%;height:300px;display:block;touch-action:none}
 </style></head><body>
 <div class="card">
 <h1>XAUUSD, Gold / US Dollar</h1><p class="sub">Provider: Twelve Data</p>
@@ -30,7 +30,7 @@ canvas{width:100%;height:300px;display:block}
 </div>
 <canvas id="cv"></canvas>
 <p class="sub" id="cinfo" style="margin-top:8px">Loading chart…</p>
-<p class="sub" id="ohlc">Tap a candle to see its open, high, low and close. Pick a tool above to draw.</p>
+<p class="sub" id="ohlc">Tap a candle to see its prices. Pick a tool to draw, then drag the white dots to adjust.</p>
 </div>
 <script>
 const $=id=>document.getElementById(id);
@@ -54,19 +54,26 @@ async function load(){
     out.innerHTML=`<p class="na">DATA UNAVAILABLE</p><p class="sub">${e.message}</p>`;
   }
 }
-let cs=[],tf="1h",D=[],tool=null,pend=null,geo={hi:1,sp:1,h:300};
+let cs=[],tf="1h",D=[],tool=null,pend=null,geo={hi:1,sp:1,h:300,W:300},lock=null,H=[],Z=[],drag=null;
 try{D=JSON.parse(localStorage.getItem("gold-draw")||"[]")}catch(e){}
+const T3=(k,e,s)=>k==="long"?e+3*Math.abs(e-s):e-3*Math.abs(e-s);
+D.forEach(d=>{if((d.k==="long"||d.k==="short")&&d.p.length===2){d.p.push(T3(d.k,d.p[0],d.p[1]));d.auto=true}});
 const saveD=()=>{try{localStorage.setItem("gold-draw",JSON.stringify(D))}catch(e){}};
 const msg=t=>{$("ohlc").textContent=t};
+const pm=d=>{const e=d.p[0],s=d.p[1],t=d.p[2],r=Math.abs(e-s);return d.k.toUpperCase()+": entry "+e.toFixed(2)+", stop "+s.toFixed(2)+", risk "+r.toFixed(2)+", target "+t.toFixed(2)+" (1:"+(Math.abs(t-e)/r).toFixed(1)+")."};
 const LBL={"5min":"5M","15min":"15M","1h":"1H","4h":"4H","1day":"1D"};
 const pt=s=>new Date(s.length>10?s.replace(" ","T")+"Z":s+"T00:00:00Z");
+const price=py=>geo.hi-(py-8)/(geo.h-24)*geo.sp;
 function draw(){
   const cv=$("cv"),dpr=window.devicePixelRatio||1,w=cv.clientWidth,h=300;
   cv.width=w*dpr;cv.height=h*dpr;const x=cv.getContext("2d");x.scale(dpr,dpr);
+  H=[];Z=[];
   if(!cs.length)return;
-  const pad=52,W=w-pad,ps=[];D.forEach(d=>d.p.forEach(v=>ps.push(v)));if(pend!=null)ps.push(pend);
-  const all=[...cs.map(c=>c.h),...cs.map(c=>c.l),...ps],hi=Math.max(...all),lo=Math.min(...all),sp=(hi-lo)||1;
-  geo={hi,sp,h};
+  const pad=52,W=w-pad;let hi,sp;
+  if(lock){hi=lock.hi;sp=lock.sp}
+  else{const ps=[];D.forEach(d=>d.p.forEach(v=>ps.push(v)));if(pend!=null)ps.push(pend);
+    const all=[...cs.map(c=>c.h),...cs.map(c=>c.l),...ps];hi=Math.max(...all);sp=(hi-Math.min(...all))||1}
+  const lo=hi-sp;geo={hi,sp,h,W};
   const Y=p=>8+(hi-p)/sp*(h-24),bw=W/cs.length;
   x.font="11px system-ui";
   for(let i=0;i<=4;i++){const p=lo+sp*i/4,y=Y(p);x.strokeStyle="#262b31";x.beginPath();x.moveTo(0,y);x.lineTo(W,y);x.stroke();x.fillStyle="#8b939d";x.fillText(p.toFixed(1),W+4,y+4);}
@@ -74,55 +81,3 @@ function draw(){
     const cx=i*bw+bw/2,col=c.c>=c.o?"#2ebd85":"#e5534b";
     x.strokeStyle=col;x.fillStyle=col;
     x.beginPath();x.moveTo(cx,Y(c.h));x.lineTo(cx,Y(c.l));x.stroke();
-    const t=Y(Math.max(c.o,c.c)),b=Y(Math.min(c.o,c.c));
-    x.fillRect(cx-bw*0.35,t,bw*0.7,Math.max(1,b-t));
-  });
-  D.forEach(d=>{
-    if(d.k==="line"){x.strokeStyle="#5b97ea";x.setLineDash([6,4]);x.beginPath();x.moveTo(0,Y(d.p[0]));x.lineTo(W,Y(d.p[0]));x.stroke();x.setLineDash([]);x.fillStyle="#5b97ea";x.fillText(d.p[0].toFixed(2),W+4,Y(d.p[0])+4);}
-    if(d.k==="zone"){const a=Math.max(...d.p),b=Math.min(...d.p);x.fillStyle="rgba(91,151,234,.2)";x.fillRect(0,Y(a),W,Y(b)-Y(a));}
-    if(d.k==="long"||d.k==="short"){
-      const e=d.p[0],s=d.p[1],r=Math.abs(e-s),t=d.k==="long"?e+3*r:e-3*r,x0=W*0.5;
-      x.fillStyle="rgba(229,83,75,.25)";x.fillRect(x0,Math.min(Y(e),Y(s)),W-x0,Math.abs(Y(s)-Y(e)));
-      x.fillStyle="rgba(46,189,133,.25)";x.fillRect(x0,Math.min(Y(e),Y(t)),W-x0,Math.abs(Y(t)-Y(e)));
-      x.fillStyle="#dde1e6";x.fillText(d.k.toUpperCase()+" 1:3 · risk "+r.toFixed(2),x0+4,Y(e)-4);
-    }
-  });
-  if(pend!=null){x.strokeStyle="#e2a336";x.setLineDash([3,3]);x.beginPath();x.moveTo(0,Y(pend));x.lineTo(W,Y(pend));x.stroke();x.setLineDash([]);}
-}
-async function loadC(){
-  $("cinfo").textContent="Loading chart…";
-  try{
-    const r=await fetch("/api/candles?interval="+tf);const d=await r.json();
-    if(!r.ok||d.error)throw new Error(d.error||"Request failed");
-    cs=d.candles;draw();
-    $("cinfo").textContent=d.provider+" · "+d.symbol+" · "+LBL[tf]+" · last candle "+ist(pt(cs[cs.length-1].t))+" (it may still be forming)";
-  }catch(e){
-    cs=[];draw();$("cinfo").innerHTML='<span class="na">DATA UNAVAILABLE</span> '+e.message;
-  }
-}
-function place(p){
-  if(tool==="line"){D.push({k:"line",p:[p]});saveD();msg("Line added at "+p.toFixed(2)+".");draw();return;}
-  if(pend==null){pend=p;msg(tool==="zone"?"Tap the other edge of the zone.":"Entry set at "+p.toFixed(2)+". Now tap your stop-loss price.");draw();return;}
-  if((tool==="long"&&p>=pend)||(tool==="short"&&p<=pend)){msg("For a "+tool+", the stop must be "+(tool==="long"?"below":"above")+" the entry. Tap the stop again.");return;}
-  D.push({k:tool,p:[pend,p]});
-  if(tool==="zone")msg("Zone added: "+Math.min(pend,p).toFixed(2)+" to "+Math.max(pend,p).toFixed(2)+".");
-  else{const r=Math.abs(pend-p),t=tool==="long"?pend+3*r:pend-3*r;msg(tool.toUpperCase()+": entry "+pend.toFixed(2)+", stop "+p.toFixed(2)+", risk "+r.toFixed(2)+", 1:3 target "+t.toFixed(2)+".");}
-  pend=null;saveD();draw();
-}
-$("tfs").onclick=e=>{const b=e.target.closest("button");if(!b)return;tf=b.dataset.tf;document.querySelectorAll("#tfs button").forEach(x=>x.classList.toggle("on",x===b));loadC();};
-$("tools").onclick=e=>{const b=e.target.closest("button");if(!b)return;
-  if(b.id==="undo"){D.pop();pend=null;saveD();draw();msg("Last drawing removed.");return;}
-  if(b.id==="clr"){D=[];pend=null;saveD();draw();msg("All drawings cleared.");return;}
-  tool=tool===b.dataset.tool?null:b.dataset.tool;pend=null;
-  document.querySelectorAll("#tools button[data-tool]").forEach(x=>x.classList.toggle("on",x.dataset.tool===tool));
-  msg(tool?"Tool: "+tool+". Tap the chart to place it.":"Drawing off. Tap a candle to see its prices.");draw();};
-$("cv").onclick=e=>{
-  const r=$("cv").getBoundingClientRect();
-  if(tool){place(geo.hi-(e.clientY-r.top-8)/(geo.h-24)*geo.sp);return;}
-  const i=Math.floor((e.clientX-r.left)/((r.width-52)/cs.length)),c=cs[i];
-  if(c)msg(ist(pt(c.t))+" · O "+c.o.toFixed(2)+" H "+c.h.toFixed(2)+" L "+c.l.toFixed(2)+" C "+c.c.toFixed(2));
-};
-addEventListener("resize",draw);
-$("rf").onclick=()=>{load();loadC();};
-load();loadC();setInterval(()=>{load();loadC();},120000);
-</script></body></html>
