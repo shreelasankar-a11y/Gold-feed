@@ -30,6 +30,7 @@ export default async function handler(req, res) {
       is_market_open: d.is_market_open,
       datetime: d.datetime,
       timestamp: d.timestamp,
+      last_quote_at:d.last_quote_at,
     });
   } catch (e) {
     return res.status(502).json({ error: "Could not reach the data provider." });
