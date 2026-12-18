@@ -25,7 +25,7 @@ async function load(){
     const r=await fetch("/api/price?symbol=XAUUSD");const d=await r.json();
     if(!r.ok||d.error)throw new Error(d.error||"Request failed");
     const up=parseFloat(d.change)>=0,cls=up?"g":"r";
-    const dataTime=d.timestamp?new Date(d.timestamp*1000):null;
+    const ts=d.last_quote_at||d.timestamp;const dataTime=ts?new Date(ts*1000):null;
     const mins=dataTime?Math.max(0,Math.round((Date.now()-dataTime)/60000)):null;
     out.innerHTML=
       `<div class="price">${(+d.price).toFixed(2)}</div>
