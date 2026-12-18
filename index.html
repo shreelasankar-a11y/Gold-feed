@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>XAUUSD live price</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+body{margin:0;padding:20px;background:#0e1013;color:#dde1e6;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;color-scheme:dark}
+.card{max-width:420px;margin:0 auto;background:#15181c;border:1px solid #262b31;border-radius:4px;padding:18px}
+h1{font-size:16px;margin:0 0 2px}.sub{color:#8b939d;margin:0 0 14px}
+.price{font-size:34px;font-weight:600;margin:6px 0}
+.row{display:flex;justify-content:space-between;padding:4px 0;color:#8b939d}.row span:last-child{color:#dde1e6}
+.g{color:#2ebd85}.r{color:#e5534b}.na{color:#e2a336;font-weight:600}
+.age{margin-top:12px;padding:8px 10px;border:1px solid #262b31;border-radius:4px}
+button{margin-top:12px;background:#1b1f24;color:#dde1e6;border:1px solid #262b31;border-radius:4px;padding:8px 12px;font:inherit}
+</style></head><body>
+<div class="card">
+<h1>XAUUSD, Gold / US Dollar</h1><p class="sub">Provider: Twelve Data</p>
+<div id="out"><p class="na">Loading…</p></div>
+<button id="rf">Refresh now</button>
+</div>
+<script>
+const out=document.getElementById("out");
+const ist=d=>d.toLocaleString("en-IN",{timeZone:"Asia/Kolkata",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false})+" IST";
+async function load(){
+  try{
+    const r=await fetch("/api/price?symbol=XAUUSD");const d=await r.json();
+    if(!r.ok||d.error)throw new Error(d.error||"Request failed");
+    const up=parseFloat(d.change)>=0,cls=up?"g":"r";
+    const dataTime=d.timestamp?new Date(d.timestamp*1000):null;
+    const mins=dataTime?Math.max(0,Math.round((Date.now()-dataTime)/60000)):null;
+    out.innerHTML=
+      `<div class="price">${(+d.price).toFixed(2)}</div>
+       <div class="row"><span>Daily change</span><span class="${cls}">${(+d.change).toFixed(2)} (${(+d.percent_change).toFixed(2)}%)</span></div>
+       <div class="row"><span>Day high / low</span><span>${(+d.high).toFixed(2)} / ${(+d.low).toFixed(2)}</span></div>
+       <div class="row"><span>Market open</span><span>${d.is_market_open?"Yes":"No"}</span></div>
+       <div class="row"><span>Last data time</span><span>${dataTime?ist(dataTime):d.datetime}</span></div>
+       <div class="age">${mins==null?"Data age unknown.":"This quote is about "+mins+" min old. "+(mins>2?"It may be delayed, so do not trade intraday from it.":"It looks current.")}</div>`;
+  }catch(e){
+    out.innerHTML=`<p class="na">DATA UNAVAILABLE</p><p class="sub">${e.message}</p>`;
+  }
+}
+document.getElementById("rf").onclick=load;
+load();setInterval(load,120000);
+</script></body></html>
