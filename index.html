@@ -3,22 +3,35 @@
 <title>XAUUSD live price</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
-body{margin:0;padding:20px;background:#0e1013;color:#dde1e6;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;color-scheme:dark}
-.card{max-width:420px;margin:0 auto;background:#15181c;border:1px solid #262b31;border-radius:4px;padding:18px}
-h1{font-size:16px;margin:0 0 2px}.sub{color:#8b939d;margin:0 0 14px}
+body{margin:0;padding:16px;background:#0e1013;color:#dde1e6;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;color-scheme:dark}
+.card{max-width:720px;margin:0 auto 14px;background:#15181c;border:1px solid #262b31;border-radius:4px;padding:16px}
+h1{font-size:16px;margin:0 0 2px}.sub{color:#8b939d;margin:0 0 12px;font-size:13px}
 .price{font-size:34px;font-weight:600;margin:6px 0}
 .row{display:flex;justify-content:space-between;padding:4px 0;color:#8b939d}.row span:last-child{color:#dde1e6}
 .g{color:#2ebd85}.r{color:#e5534b}.na{color:#e2a336;font-weight:600}
 .age{margin-top:12px;padding:8px 10px;border:1px solid #262b31;border-radius:4px}
-button{margin-top:12px;background:#1b1f24;color:#dde1e6;border:1px solid #262b31;border-radius:4px;padding:8px 12px;font:inherit}
+button{background:#1b1f24;color:#dde1e6;border:1px solid #262b31;border-radius:4px;padding:8px 12px;font:inherit}
+button.on{border-color:#5b97ea;color:#5b97ea}
+.tfs{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
+canvas{width:100%;height:300px;display:block}
 </style></head><body>
 <div class="card">
 <h1>XAUUSD, Gold / US Dollar</h1><p class="sub">Provider: Twelve Data</p>
 <div id="out"><p class="na">Loading…</p></div>
-<button id="rf">Refresh now</button>
+<button id="rf" style="margin-top:12px">Refresh now</button>
+</div>
+<div class="card">
+<h1>Candle chart</h1>
+<div class="tfs" id="tfs">
+<button data-tf="5min">5M</button><button data-tf="15min">15M</button><button data-tf="1h" class="on">1H</button><button data-tf="4h">4H</button><button data-tf="1day">1D</button>
+</div>
+<canvas id="cv"></canvas>
+<p class="sub" id="cinfo" style="margin-top:8px">Loading chart…</p>
+<p class="sub" id="ohlc">Tap a candle to see its open, high, low and close.</p>
 </div>
 <script>
-const out=document.getElementById("out");
+const $=id=>document.getElementById(id);
+const out=$("out");
 const ist=d=>d.toLocaleString("en-IN",{timeZone:"Asia/Kolkata",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false})+" IST";
 async function load(){
   try{
@@ -38,6 +51,42 @@ async function load(){
     out.innerHTML=`<p class="na">DATA UNAVAILABLE</p><p class="sub">${e.message}</p>`;
   }
 }
-document.getElementById("rf").onclick=load;
-load();setInterval(load,120000);
+let cs=[],tf="1h";
+const LBL={"5min":"5M","15min":"15M","1h":"1H","4h":"4H","1day":"1D"};
+const pt=s=>new Date(s.length>10?s.replace(" ","T")+"Z":s+"T00:00:00Z");
+function draw(){
+  const cv=$("cv"),dpr=window.devicePixelRatio||1,w=cv.clientWidth,h=300;
+  cv.width=w*dpr;cv.height=h*dpr;const x=cv.getContext("2d");x.scale(dpr,dpr);
+  if(!cs.length)return;
+  const pad=52,hi=Math.max(...cs.map(c=>c.h)),lo=Math.min(...cs.map(c=>c.l)),sp=(hi-lo)||1;
+  const Y=p=>8+(hi-p)/sp*(h-24),bw=(w-pad)/cs.length;
+  x.font="11px system-ui";
+  for(let i=0;i<=4;i++){const p=lo+sp*i/4,y=Y(p);x.strokeStyle="#262b31";x.beginPath();x.moveTo(0,y);x.lineTo(w-pad,y);x.stroke();x.fillStyle="#8b939d";x.fillText(p.toFixed(1),w-pad+4,y+4);}
+  cs.forEach((c,i)=>{
+    const cx=i*bw+bw/2,col=c.c>=c.o?"#2ebd85":"#e5534b";
+    x.strokeStyle=col;x.fillStyle=col;
+    x.beginPath();x.moveTo(cx,Y(c.h));x.lineTo(cx,Y(c.l));x.stroke();
+    const t=Y(Math.max(c.o,c.c)),b=Y(Math.min(c.o,c.c));
+    x.fillRect(cx-bw*0.35,t,bw*0.7,Math.max(1,b-t));
+  });
+}
+async function loadC(){
+  $("cinfo").textContent="Loading chart…";
+  try{
+    const r=await fetch("/api/candles?interval="+tf);const d=await r.json();
+    if(!r.ok||d.error)throw new Error(d.error||"Request failed");
+    cs=d.candles;draw();
+    $("cinfo").textContent=d.provider+" · "+d.symbol+" · "+LBL[tf]+" · last candle "+ist(pt(cs[cs.length-1].t))+" (it may still be forming)";
+  }catch(e){
+    cs=[];draw();$("cinfo").innerHTML='<span class="na">DATA UNAVAILABLE</span> '+e.message;
+  }
+}
+$("tfs").onclick=e=>{const b=e.target.closest("button");if(!b)return;tf=b.dataset.tf;document.querySelectorAll("#tfs button").forEach(x=>x.classList.toggle("on",x===b));loadC();};
+$("cv").onclick=e=>{
+  const r=$("cv").getBoundingClientRect(),i=Math.floor((e.clientX-r.left)/((r.width-52)/cs.length)),c=cs[i];
+  if(c)$("ohlc").textContent=ist(pt(c.t))+" · O "+c.o.toFixed(2)+" H "+c.h.toFixed(2)+" L "+c.l.toFixed(2)+" C "+c.c.toFixed(2);
+};
+addEventListener("resize",draw);
+$("rf").onclick=()=>{load();loadC();};
+load();loadC();setInterval(()=>{load();loadC();},120000);
 </script></body></html>
